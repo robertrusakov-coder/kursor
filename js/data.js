@@ -36,8 +36,10 @@ const DEMO_DATA = {
   },
 
   orders: [
-    { id: 1, date: '2026-07-01', number: 'ЗП-001', client: 'ООО «МебельПро»', manager: 'Мария Петрова', sum: 145000, shipDate: '2026-07-15', status: 'Новая' },
-    { id: 2, date: '2026-07-02', number: 'ЗП-002', client: 'ИП Сидоров', manager: 'Мария Петрова', sum: 89000, shipDate: '2026-07-18', status: 'На согласовании' },
+    { id: 1, date: '2026-07-01', number: 'ЗП-001', client: 'ООО «МебельПро»', manager: 'Мария Петрова', sum: 145000, shipDate: '2026-07-15', status: 'Новая',
+      items: [{ product: 'Вешалка В-12', qty: 20, price: 4500 }, { product: 'Ключница К-05', qty: 10, price: 3200 }] },
+    { id: 2, date: '2026-07-02', number: 'ЗП-002', client: 'ИП Сидоров', manager: 'Мария Петрова', sum: 89000, shipDate: '2026-07-18', status: 'На согласовании',
+      items: [{ product: 'Обувница О-03', qty: 10, price: 8900 }] },
     { id: 3, date: '2026-06-28', number: 'ЗП-003', client: 'Магазин «Дом»', manager: 'Александр Иванов', sum: 234000, shipDate: '2026-07-12', status: 'Подтверждён' },
     { id: 4, date: '2026-06-25', number: 'ЗП-004', client: 'ООО «Стиль»', manager: 'Мария Петрова', sum: 178000, shipDate: '2026-07-10', status: 'В производстве' },
     { id: 5, date: '2026-06-20', number: 'ЗП-005', client: 'ИП Кузнецова', manager: 'Александр Иванов', sum: 67000, shipDate: '2026-07-08', status: 'Готов к отгрузке' },

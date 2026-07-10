@@ -469,6 +469,34 @@ tbody td { padding: 10px 14px; border-bottom: 1px solid var(--gray-100); vertica
   .kanban { grid-template-columns: repeat(2, 1fr); }
   .form-row { grid-template-columns: 1fr; }
 }
+/* Toast */
+.toast-container { position: fixed; bottom: 24px; right: 24px; z-index: 300; display: flex; flex-direction: column; gap: 8px; }
+.toast {
+  background: var(--black); color: var(--white);
+  padding: 12px 18px; border-radius: var(--radius);
+  font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,.2);
+  animation: toastIn .3s ease;
+}
+.toast.success { background: #15803d; }
+.toast.warning { background: #a16207; }
+.toast.error { background: #b91c1c; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* Search */
+.search-input {
+  padding: 8px 12px; border: 1px solid var(--gray-300);
+  border-radius: var(--radius); font-size: 13px; width: 240px;
+}
+.search-input:focus { outline: none; border-color: var(--black); }
+
+/* Order items table in modal */
+.items-table input { width: 80px; padding: 4px 8px; border: 1px solid var(--gray-300); border-radius: 4px; font-size: 12px; }
+.items-table select { padding: 4px 8px; border: 1px solid var(--gray-300); border-radius: 4px; font-size: 12px; }
+.form-total { text-align: right; font-weight: 600; font-size: 16px; margin-top: 12px; }
+
+/* Stage advance button */
+.stage-advance { margin-left: 8px; }
+
 @media (max-width: 768px) {
   .sidebar { width: 60px; }
   .sidebar .logo-text, .sidebar .nav-item span { display: none; }

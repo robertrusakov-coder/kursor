@@ -4,14 +4,14 @@ const App = {
   section: 'sales',
   data: JSON.parse(JSON.stringify(DEMO_DATA)),
   charts: {},
-  filters: { purchases: 'Этот месяц', warehouseAdj: 'Этот месяц', kanbanProduct: 'Все задания', kanbanStage: 'Все участки' },
+  filters: { purchases: 'Этот месяц', warehouseAdj: 'Этот месяц', kanbanProduct: 'Все задания', kanbanStage: 'Все участки', search: {} },
   confirmCallback: null,
 
   init() {
     document.getElementById('loginForm').addEventListener('submit', e => { e.preventDefault(); this.login(); });
     document.getElementById('logoutBtn').addEventListener('click', () => this.logout());
-    document.getElementById('modalClose').addEventListener('click', () => this.closeModal());
-    document.getElementById('modalOverlay').addEventListener('click', e => { if (e.target.id === 'modalOverlay') this.closeModal(); });
+    document.getElementById('modalClose').addEventListener('click', () => { document.getElementById('modal').classList.remove('modal-lg'); this.closeModal(); });
+    document.getElementById('modalOverlay').addEventListener('click', e => { if (e.target.id === 'modalOverlay') { document.getElementById('modal').classList.remove('modal-lg'); this.closeModal(); } });
     document.getElementById('confirmCancel').addEventListener('click', () => this.closeConfirm());
     document.getElementById('confirmDelete').addEventListener('click', () => { if (this.confirmCallback) this.confirmCallback(); this.closeConfirm(); });
     document.getElementById('confirmOverlay').addEventListener('click', e => { if (e.target.id === 'confirmOverlay') this.closeConfirm(); });
@@ -158,6 +158,17 @@ const App = {
     });
   },
 
+  searchHTML(section) {
+    const val = this.filters.search[section] || '';
+    return `<input type="text" class="search-input" placeholder="Поиск..." data-search="${section}" value="${val}">`;
+  },
+
+  filterBySearch(items, section, fields) {
+    const q = (this.filters.search[section] || '').toLowerCase().trim();
+    if (!q) return items;
+    return items.filter(item => fields.some(f => String(item[f] || '').toLowerCase().includes(q)));
+  },
+
   bindPeriodFilters(container, key) {
     container.querySelectorAll(`[data-filter-key="${key}"]`).forEach(btn => {
       btn.addEventListener('click', () => {
@@ -179,10 +190,12 @@ const App = {
       { id: 'shipping', label: 'В отгрузке' }, { id: 'done', label: 'Завершённые' },
     ];
     let html = `<div class="section active"><div class="section-header"><h1 class="section-title">Продажи</h1>
-      ${this.can('sales','create') ? '<button class="btn btn-primary" id="addOrderBtn">+ Добавить новый заказ</button>' : ''}</div>`;
+      <div style="display:flex;gap:8px;align-items:center">${this.searchHTML('sales')}
+      ${this.can('sales','create') ? '<button class="btn btn-primary" id="addOrderBtn">+ Добавить новый заказ</button>' : ''}</div></div>`;
     html += this.tabsHTML(tabs, 'request');
     tabs.forEach(tab => {
-      const orders = this.getOrdersByTab(tab.id);
+      let orders = this.getOrdersByTab(tab.id);
+      orders = this.filterBySearch(orders, 'sales', ['number','client','manager','status']);
       const statuses = this.data.salesStatuses[tab.id];
       html += `<div class="tab-panel${tab.id === 'request' ? ' active' : ''}" data-panel="${tab.id}">
         <div class="table-wrap"><table><thead><tr>
@@ -192,7 +205,7 @@ const App = {
       if (!orders.length) html += '<tr><td colspan="7" class="empty-state">Нет заказов</td></tr>';
       orders.forEach(o => {
         const editable = tab.id !== 'done';
-        html += `<tr><td>${o.date}</td><td>${o.number}</td><td>${o.client}</td><td>${o.manager}</td>
+        html += `<tr><td>${o.date}</td><td><span class="clickable order-detail" data-id="${o.id}">${o.number}</span></td><td>${o.client}</td><td>${o.manager}</td>
           <td>${this.fmtMoney(o.sum)}</td><td>${o.shipDate}</td><td>`;
         if (editable && this.can('sales','edit')) {
           html += `<select class="status-select order-status" data-id="${o.id}">${statuses.map(s =>
@@ -248,14 +261,15 @@ const App = {
       html += `<div class="tab-panel${tab.id === 'inwork' ? ' active' : ''}" data-panel="${tab.id}">
         <div class="table-wrap"><table><thead><tr>
           <th>Название задания</th><th>Продукт</th><th>Артикул</th><th>Получатель</th>
-          <th>Количество</th><th>Дата выпуска</th><th>Комплектующие</th><th>Дорожка этапов</th>
+          <th>Количество</th><th>Дата выпуска</th><th>Комплектующие</th><th>Дорожка этапов</th><th></th>
         </tr></thead><tbody>`;
       items.forEach(p => {
         const waiting = p.components.some(c => c.status !== 'В наличии');
         html += `<tr><td>${p.name}</td><td>${p.product}</td><td>${p.sku}</td><td>${p.recipient}</td>
           <td>${p.qty}</td><td>${p.releaseDate}</td>
           <td><span class="clickable components-btn" data-id="${p.id}">Открыть (${p.components.length})</span></td>
-          <td>${this.stageTrack(p.stage, waiting)}</td></tr>`;
+          <td>${this.stageTrack(p.stage, waiting)}</td>
+          <td>${tab.id === 'inwork' && this.can('production','edit') ? `<button class="btn btn-sm btn-secondary stage-next" data-id="${p.id}">→ Этап</button>` : ''}</td></tr>`;
       });
       html += '</tbody></table></div></div>';
     });
@@ -289,12 +303,17 @@ const App = {
     document.querySelectorAll('.comp-status').forEach(sel => sel.addEventListener('change', e => {
       const prod = this.data.production.find(p => p.id === +e.target.dataset.prod);
       prod.components[+e.target.dataset.idx].status = e.target.value;
-      this.navigate('production');
+      this.checkProductionStage(prod.id);
+      this.openComponentsModal(id);
     }));
     document.querySelectorAll('.produce-btn').forEach(btn => btn.addEventListener('click', () => {
       this.confirm('Создать задание на производство «' + btn.dataset.name + '»?', () => {
-        alert('Задание создано в разделе Производство');
+        this.createProductionTask(btn.dataset.name);
+        const comp = item.components.find(c => c.name === btn.dataset.name);
+        if (comp) comp.status = 'В наличии';
+        this.checkProductionStage(id);
         this.closeModal();
+        this.navigate('production');
       });
     }));
   },
@@ -369,7 +388,8 @@ const App = {
         const id = +dragged.dataset.id;
         const task = this.data.kanbanTasks.find(t => t.id === id);
         task.column = col.dataset.column;
-        col.appendChild(dragged);
+        if (col.dataset.column === 'done') { task.readyDate = this.today(); task.duration = '2д 4ч'; }
+        this.saveStorage();
         this.navigate('tasks');
       });
     });
@@ -395,11 +415,12 @@ const App = {
       { id: 'semi', label: 'Полуфабрикаты' }, { id: 'product', label: 'Продукция' },
       { id: 'adjustments', label: 'Корректировки' },
     ];
-    let html = `<div class="section active"><div class="section-header"><h1 class="section-title">Склад</h1></div>`;
+    let html = `<div class="section active"><div class="section-header"><h1 class="section-title">Склад</h1>${this.searchHTML('warehouse')}</div>`;
     html += this.tabsHTML(tabs, 'all');
     ['all','materials','semi','product'].forEach(tab => {
       let items = this.data.warehouse;
       if (tab !== 'all') items = items.filter(w => w.type === tab);
+      items = this.filterBySearch(items, 'warehouse', ['name','sku','category','supplier']);
       html += `<div class="tab-panel${tab === 'all' ? ' active' : ''}" data-panel="${tab}">
         <div class="table-wrap"><table><thead><tr>
           <th>Название</th><th>Артикул</th><th>Категория</th><th>Поставщик</th>
@@ -440,11 +461,13 @@ const App = {
       { id: 'semi', label: 'Полуфабрикаты' }, { id: 'product', label: 'Продукция' },
     ];
     let html = `<div class="section active"><div class="section-header"><h1 class="section-title">Каталог</h1>
-      ${this.can('catalog','create') ? '<button class="btn btn-primary" id="addProductBtn">+ Добавить новый продукт</button>' : ''}</div>`;
+      <div style="display:flex;gap:8px">${this.searchHTML('catalog')}
+      ${this.can('catalog','create') ? '<button class="btn btn-primary" id="addProductBtn">+ Добавить новый продукт</button>' : ''}</div></div>`;
     html += this.tabsHTML(tabs, 'all');
     tabs.forEach(tab => {
       let items = this.data.catalog;
       if (tab.id !== 'all') items = items.filter(c => c.type === tab.id);
+      items = this.filterBySearch(items, 'catalog', ['name','sku','category']);
       html += `<div class="tab-panel${tab.id === 'all' ? ' active' : ''}" data-panel="${tab.id}">
         ${tab.id === 'all' ? '<div class="toolbar"><button class="btn btn-secondary btn-sm" id="catalogDeleteBtn">Удалить</button><button class="btn btn-secondary btn-sm" id="catalogCopyBtn">Копировать</button></div>' : ''}
         <div class="table-wrap"><table><thead><tr>
@@ -488,13 +511,24 @@ const App = {
       <tbody>${this.data.stages.map((s,i)=>`<tr><td>${i+1}</td><td>${s}</td><td>${s}</td><td>500</td><td>1ч</td><td>500</td><td>↑↓</td></tr>`).join('')}</tbody></table></div></div>`;
     document.getElementById('modal').classList.add('modal-lg');
     this.openModal('Добавить новый продукт', body,
-      '<button class="btn btn-secondary" onclick="App.closeModal()">Отмена</button><button class="btn btn-primary" onclick="App.closeModal();alert(\'Продукт сохранён\')">Сохранить</button>');
+      '<button class="btn btn-secondary" onclick="App.closeModal()">Отмена</button><button class="btn btn-primary" id="pf_save_prod">Сохранить</button>');
     document.querySelectorAll('.form-step').forEach(step => step.addEventListener('click', () => {
       document.querySelectorAll('.form-step').forEach(s => s.classList.remove('active'));
       document.querySelectorAll('.form-step-content').forEach(c => c.classList.remove('active'));
       step.classList.add('active');
       document.querySelector(`[data-step-content="${step.dataset.step}"]`).classList.add('active');
     }));
+    document.getElementById('pf_save_prod').onclick = () => {
+      const name = document.getElementById('pf_name').value;
+      const sku = document.getElementById('pf_sku').value;
+      if (!name || !sku) return this.toast('Заполните название и артикул', 'warning');
+      this.data.catalog.push({ id: this.nextId(this.data.catalog), name, sku, category: 'Продукция', price: 0, cost: 0, prodTime: '2д', processType: 'Стандартный', type: 'product' });
+      this.saveStorage();
+      document.getElementById('modal').classList.remove('modal-lg');
+      this.closeModal();
+      this.toast('Продукт сохранён', 'success');
+      this.navigate('catalog');
+    };
   },
 
   /* АНАЛИТИКА */
@@ -736,6 +770,14 @@ const App = {
   bindSectionEvents(section) {
     const root = document.getElementById('mainContent');
 
+    // Search
+    root.querySelectorAll('[data-search]').forEach(inp => {
+      inp.addEventListener('input', () => {
+        this.filters.search[inp.dataset.search] = inp.value;
+        this.navigate(this.section);
+      });
+    });
+
     // Tabs
     root.querySelectorAll('.tabs').forEach(tabs => this.bindTabs(tabs.parentElement || root));
     this.bindPeriodFilters(root, 'purchases');
@@ -745,28 +787,31 @@ const App = {
     root.querySelectorAll('.order-status').forEach(sel => sel.addEventListener('change', e => {
       const order = this.data.orders.find(o => o.id === +e.target.dataset.id);
       order.status = e.target.value;
+      this.saveStorage();
       this.navigate('sales');
     }));
 
-    root.querySelectorAll('#addOrderBtn').forEach(btn => btn.addEventListener('click', () => {
-      const id = this.data.orders.length + 1;
-      this.data.orders.push({ id, date: '2026-07-10', number: 'ЗП-00' + id, client: 'Новый клиент', manager: this.user.name, sum: 0, shipDate: '2026-07-20', status: 'Новая' });
-      this.navigate('sales');
-    }));
+    root.querySelectorAll('.order-detail').forEach(el => el.addEventListener('click', () => this.openOrderDetail(+el.dataset.id)));
+    root.querySelectorAll('#addOrderBtn').forEach(btn => btn.addEventListener('click', () => this.openOrderForm()));
 
     // Purchases
     root.querySelectorAll('.purchase-status').forEach(sel => sel.addEventListener('change', e => {
       const p = this.data.purchases.find(x => x.id === +e.target.dataset.id);
       p.status = e.target.value;
+      this.saveStorage();
       this.navigate('purchases');
     }));
-    root.querySelectorAll('#addPurchaseBtn').forEach(btn => btn.addEventListener('click', () => {
-      this.data.purchases.push({ id: Date.now(), number: 'ЗК-NEW', supplier: 'Новый поставщик', sum: 0, deliveryDate: '2026-07-20', status: 'Заявка', date: '2026-07-10' });
-      this.navigate('purchases');
-    }));
+    root.querySelectorAll('#addPurchaseBtn').forEach(btn => btn.addEventListener('click', () => this.openPurchaseForm()));
 
     // Production components
     root.querySelectorAll('.components-btn').forEach(btn => btn.addEventListener('click', () => this.openComponentsModal(+btn.dataset.id)));
+    root.querySelectorAll('.stage-next').forEach(btn => btn.addEventListener('click', () => {
+      const item = this.data.production.find(p => p.id === +btn.dataset.id);
+      if (!item) return;
+      item.components.forEach(c => { if (c.status === 'Отсутствует') c.status = 'В наличии'; });
+      this.checkProductionStage(item.id);
+      this.navigate('production');
+    }));
 
     // Tasks kanban
     if (section === 'tasks') {
@@ -782,11 +827,19 @@ const App = {
 
     // Warehouse
     root.querySelectorAll('.buy-btn').forEach(btn => btn.addEventListener('click', () => {
-      this.data.purchases.push({ id: Date.now(), number: 'ЗК-AUTO', supplier: 'Авто', sum: 0, deliveryDate: '2026-07-20', status: 'Заявка', date: '2026-07-10' });
-      alert('Заявка на закупку «' + btn.dataset.name + '» создана');
+      const wh = this.data.warehouse.find(w => w.name === btn.dataset.name);
+      this.data.purchases.push({
+        id: this.nextId(this.data.purchases),
+        number: this.genNumber('ЗК-', this.data.purchases),
+        supplier: wh?.supplier || 'Авто', sum: wh?.lastCost || 0,
+        deliveryDate: this.today(), status: 'Заявка', date: this.today(),
+      });
+      this.saveStorage();
+      this.toast('Заявка на закупку «' + btn.dataset.name + '» создана', 'success');
     }));
+    root.querySelectorAll('#addAdjustmentBtn').forEach(btn => btn.addEventListener('click', () => this.openAdjustmentForm()));
     root.querySelectorAll('.del-adj').forEach(el => el.addEventListener('click', () => {
-      this.confirm(null, () => { this.data.adjustments = this.data.adjustments.filter(a => a.id !== +el.dataset.id); this.navigate('warehouse'); });
+      this.confirm(null, () => { this.data.adjustments = this.data.adjustments.filter(a => a.id !== +el.dataset.id); this.saveStorage(); this.navigate('warehouse'); });
     }));
 
     // Catalog
@@ -794,7 +847,7 @@ const App = {
     root.querySelectorAll('#catalogDeleteBtn').forEach(btn => btn.addEventListener('click', () => {
       const ids = [...root.querySelectorAll('.catalog-check:checked')].map(c => +c.dataset.id);
       if (!ids.length) return alert('Выберите позиции');
-      this.confirm(null, () => { this.data.catalog = this.data.catalog.filter(c => !ids.includes(c.id)); this.navigate('catalog'); });
+      this.confirm(null, () => { this.data.catalog = this.data.catalog.filter(c => !ids.includes(c.id)); this.saveStorage(); this.navigate('catalog'); });
     }));
     root.querySelectorAll('#catalogCheckAll').forEach(el => el.addEventListener('change', e => {
       root.querySelectorAll('.catalog-check').forEach(c => c.checked = e.target.checked);
@@ -805,8 +858,9 @@ const App = {
       root.querySelectorAll('[data-analytics]').forEach(p => p.classList.toggle('active', p.dataset.analytics === e.target.value));
       if (e.target.value === 'dashboard') setTimeout(() => this.initCharts(), 100);
     }));
+    root.querySelectorAll('#addIncidentBtn').forEach(btn => btn.addEventListener('click', () => this.openIncidentForm()));
     root.querySelectorAll('.del-incident').forEach(el => el.addEventListener('click', () => {
-      this.confirm(null, () => { this.data.incidents = this.data.incidents.filter(i => i.id !== +el.dataset.id); this.navigate('analytics'); });
+      this.confirm(null, () => { this.data.incidents = this.data.incidents.filter(i => i.id !== +el.dataset.id); this.saveStorage(); this.navigate('analytics'); });
     }));
     root.querySelectorAll('.gantt-bar').forEach(bar => bar.addEventListener('click', () => {
       const p = this.data.production.find(x => x.id === +bar.dataset.id);
@@ -822,17 +876,18 @@ const App = {
       root.querySelector(`[data-settings-panel="${btn.dataset.settings}"]`).classList.add('active');
     }));
     root.querySelectorAll('.role-matrix').forEach(el => el.addEventListener('click', () => this.openRoleMatrix(+el.dataset.id)));
+    root.querySelectorAll('#addUserBtn').forEach(btn => btn.addEventListener('click', () => this.openUserForm()));
     root.querySelectorAll('.del-workplace').forEach(el => el.addEventListener('click', () => {
-      this.confirm(null, () => { this.data.workplaces = this.data.workplaces.filter(w => w.id !== +el.dataset.id); this.navigate('settings'); });
+      this.confirm(null, () => { this.data.workplaces = this.data.workplaces.filter(w => w.id !== +el.dataset.id); this.saveStorage(); this.navigate('settings'); });
     }));
     root.querySelectorAll('.del-user').forEach(el => el.addEventListener('click', () => {
-      this.confirm(null, () => { const u = this.data.users.find(x => x.id === +el.dataset.id); if (u) u.active = false; this.navigate('settings'); });
+      this.confirm(null, () => { const u = this.data.users.find(x => x.id === +el.dataset.id); if (u) u.active = false; this.saveStorage(); this.navigate('settings'); });
     }));
     root.querySelectorAll('.del-cat').forEach(el => el.addEventListener('click', () => {
-      this.confirm(null, () => { this.data.directories.categories = this.data.directories.categories.filter(c => c.name !== el.textContent); this.navigate('settings'); });
+      this.confirm(null, () => { this.data.directories.categories = this.data.directories.categories.filter(c => c.name !== el.textContent); this.saveStorage(); this.navigate('settings'); });
     }));
     root.querySelectorAll('.del-field').forEach(el => el.addEventListener('click', () => {
-      this.confirm(null, () => { this.data.customFields.splice(+el.dataset.idx, 1); this.navigate('settings'); });
+      this.confirm(null, () => { this.data.customFields.splice(+el.dataset.idx, 1); this.saveStorage(); this.navigate('settings'); });
     }));
     root.querySelectorAll('[data-dir]').forEach(btn => btn.addEventListener('click', () => {
       root.querySelectorAll('[data-dir]').forEach(b => b.classList.remove('active'));
